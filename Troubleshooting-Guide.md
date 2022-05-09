@@ -15,7 +15,7 @@ some programs, e.g. [bird](https://bird.network.cz/) and
 [nfqlb](https://github.com/Nordix/nfqueue-loadbalancer/), can also be
 checked.
 
-<img src="https://github.com/Nordix/Meridio/raw/trouble-shooting-guide/docs/trouble-shooting/traffic-path.svg" alt="GW-FE/LB-Proxy-App" width="75%" />
+<img src="traffic-path.svg" alt="GW-FE/LB-Proxy-App" width="75%" />
 
 
 
@@ -62,6 +62,23 @@ hands out IP addresses and "NSE" which is the NSM "endpoint".
 
 All PODs must be "Running" and all containers ready, like 3/3 for the
 load-balancer. And preferable no restarts.
+
+#### The load-balancer does not become ready
+
+```
+# kubectl get pods -n red
+NAME                                     READY   STATUS    RESTARTS   AGE
+meridio-ipam-0                           1/1     Running   0          2m6s
+meridio-load-balancer-7575c6d667-k9tbj   1/3     Running   0          2m5s
+meridio-load-balancer-7575c6d667-r6slj   1/3     Running   0          2m5s
+...
+```
+
+The `load-balancer` will not become "ready" until the `fe` has contact
+with the external GW. A probable reason is a feiled BGP or BFD
+session. In this case you should proceed to check the `bird` router in
+the `fe` container (see below).
+
 
 
 ### The NSM and Spire pods
@@ -245,6 +262,10 @@ check. It contains two important components;
   ([nfqlb](https://github.com/Nordix/nfqueue-loadbalancer/)) that
   distributes traffic between targets (application PODs)
 
+If the `load-balancer` POD doesn't become ready a likely cause is that
+the `fe` has failed to establish a session with the external GW.
+
+
 ### Interfaces and tcpdump
 
 It is always good to check that all expected interfaces exist, are
@@ -283,7 +304,24 @@ We use `tcpdump` to trace traffic on the external interface.
 The [bird](https://bird.network.cz/) routing suite runs in the `fe`
 container.
 
-(to be continued...)
+A "normal" problem (i.e. not a bug) is that the `fe` fails to
+establish a session with the external GW.
+
+```
+# kubectl exec -n red meridio-load-balancer-7575c6d667-k9tbj -c fe -- b
+irdcl show protocols all
+BIRD 2.0.8 ready.
+Name       Proto      Table      State  Since         Info
+device1    Device     ---        up     06:07:35.951  
+...
+  Channel ipv6
+    State:          DOWN
+```
+
+The state is "DOWN" which indicates a problem. The cause is probably a
+misconfiguration in the `Meridio` "attractor" and/or "gateways" or in
+the external GW. Troubleshooting must be done on "both sides", Meridio
+and the GW-router (some HW router or an SDN).
 
 
 
