@@ -15,7 +15,7 @@ some programs, e.g. [bird](https://bird.network.cz/) and
 [nfqlb](https://github.com/Nordix/nfqueue-loadbalancer/), can also be
 checked.
 
-<img src="traffic-path.svg" alt="GW-FE/LB-Proxy-App" width="75%" />
+<img src="https://github.com/Nordix/Meridio/raw/master/docs/trouble-shooting/traffic-path.svg" alt="GW-FE/LB-Proxy-App" width="75%" />
 
 
 
