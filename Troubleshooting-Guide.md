@@ -15,7 +15,7 @@ some programs, e.g. [bird](https://bird.network.cz/) and
 [nfqlb](https://github.com/Nordix/nfqueue-loadbalancer/), can also be
 checked.
 
-<img src="https://github.com/Nordix/Meridio/blob/trouble-shooting-guide/docs/trouble-shooting/traffic-path.svg" alt="GW-FE/LB-Proxy-App" width="75%" />
+<img src="traffic-path.svg" alt="GW-FE/LB-Proxy-App" width="75%" />
 
 
 
@@ -33,9 +33,8 @@ https://github.com/Nordix/Meridio/blob/documentation/docs/overview.md#diagrams).
 
 The Meridio PODs belong to a "trench". From troubleshooting POV this
 can be translated to a K8s `namespace`. `Meridio` allows application
-PODs in other namespaces, but that is not common practice and the
-`Meridio-Operator` does *not* allow it so in this guide we assume that
-the application PODs are also in the trench namespace.
+PODs in other namespaces, but that is not common so in this guide we
+assume that the application PODs are also in the trench namespace.
 
 ```
 # kubectl get pods -n red
@@ -61,7 +60,7 @@ the "NSP" which can be seen as a central registry, "IPAM" that
 hands out IP addresses and "NSE" which is the NSM "endpoint".
 
 All PODs must be "Running" and all containers ready, like 3/3 for the
-load-balancer. And preferable no restarts.
+load-balancer. And preferably no restarts.
 
 #### The load-balancer does not become ready
 
@@ -75,7 +74,7 @@ meridio-load-balancer-7575c6d667-r6slj   1/3     Running   0          2m5s
 ```
 
 The `load-balancer` will not become "ready" until the `fe` has contact
-with the external GW. A probable reason is a feiled BGP or BFD
+with the external GW. A probable reason is a failed BGP or BFD
 session. In this case you should proceed to check the `bird` router in
 the `fe` container (see below).
 
@@ -177,21 +176,26 @@ with the necessary tools. Ephemeral containers is "beta" in K8s 1.23
 but require the feature-gate `EphemeralContainers=true` in earlier versions.
 
 ```
-kubectl debug --container meridio-debug --image registry.nordix.org/cloud-native/meridio/debug:latest -n red meridio-load-balancer-5785674d6-w9jxd -it -- sh
+ns=red
+pod=meridio-load-balancer-5785674d6-w9jxd
+kubectl debug --container meridio-debug --image registry.nordix.org/cloud-native/meridio/debug:latest -n $ns $pod -it -- sh
 ```
 
 Here the Meridio debug container is used, but you may use any
-image. To simplify reconnect you should specify a name with `--container` (or `-c`).
+image. To simplify reconnection you should specify a name with
+`--container` (or `-c`).
 
 #### Ephemeral containers can *not* be unloaded and are *never* restarted.
 
-This mean that if you `exit` the shell you create a "zombie"
+This means that if you `exit` the shell you create a "zombie"
 container. It is dead but will still linger around. Instead use the
 escape sequence `ctrl-p/ctrl-q` to disconnect from an Ephemeral
 container. Then you can reconnect later with;
 
 ```
-kubectl attach -n red meridio-load-balancer-5785674d6-557hj -c meridio-debug -it
+ns=red
+pod=meridio-load-balancer-5785674d6-557hj
+kubectl attach -n $ns $pod -c meridio-debug -it
 ```
 
 #### Shared Process Namespace
@@ -239,8 +243,40 @@ which can't be granted without
 For now ephemeral containers inherit the privileges from the POD. In the future
 [debugging profiles](https://github.com/kubernetes/enhancements/tree/master/keps/sig-cli/1441-kubectl-debug#debugging-profiles)
 will allow the ephemeral containers to control their privileges
-((track)[https://github.com/kubernetes/enhancements/issues/1441]).
+([track](https://github.com/kubernetes/enhancements/issues/1441)).
 In Meridio we may need `netadmin`.
+
+A privileged ephemeral container can be loaded by accessing the [api
+server directly](https://nieldw.medium.com/curling-the-kubernetes-api-server-d7675cfc398c);
+
+```
+ns=red
+APISERVER=https://192.168.1.1:6443
+TOKEN=kallekula
+curl --insecure -s $APISERVER/api/v1/namespaces/$ns/pods/ \
+ --header "Authorization: Bearer $TOKEN" | jq -rM '.items[].metadata.name'
+pod=...(from above)
+
+curl -v --insecure -XPATCH --header "Authorization: Bearer $TOKEN" \
+ -H "Content-Type: application/json-patch+json" \
+ $APISERVER/api/v1/namespaces/$ns/pods/$pod/ephemeralcontainers \
+ --data-binary @- << EOF
+[{
+ "op": "add", "path": "/spec/ephemeralContainers/-",
+ "value": {
+  "command":[ "/bin/sh" ],
+  "stdin": true, "tty": true,
+  "image": "registry.nordix.org/cloud-native/meridio/debug:latest",
+  "name": "debug-container-2",
+  "securityContext": { "privileged": true }
+ }}]
+EOF
+kubectl attach -n $ns $pod -c debug-container-2 -it
+```
+
+This only works when there is an ephemeral container. So create one
+with `kubectl debug` first. (if you know another way, please write an issue).
+
 
 #### Automatic troubleshooting
 
@@ -409,7 +445,7 @@ The `from 10.0.0.1 lookup 4096` is for the egress (return) path;
 default via 169.254.101.254 dev nsm-1 proto bird metric 32 
 ```
 
-As you can see the egress route is setup by `Bird` to the external GW.
+As you can see the egress route is set up by `Bird` to the external GW.
 
 
 
